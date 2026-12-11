@@ -52,7 +52,12 @@ const sidebarRows = () =>
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(openedAt)
-  useAppStore.setState({ unifiedTabsByWorktree: { [tab.worktreeId]: [tab] } })
+  useAppStore.setState({
+    unifiedTabsByWorktree: { [tab.worktreeId]: [tab] },
+    acknowledgedAgentsByPaneKey: {},
+    activityClearedAtByPaneKey: {},
+    manuallyUnreadTurnsByPaneKey: {}
+  })
   useAppStore.getState().transactAgentStatuses((transaction) => {
     transaction.getState().removeAgentStatus(paneKey)
   })
@@ -103,4 +108,24 @@ it('accepts an authoritative harness switch on reconnect within 30 minutes witho
   )
   expect(switched.get(paneKey)?.agentType).toBe('codex')
   expect(switched.projection.tabBar().tabAgentTypesByTabId[tab.id]).toBe('codex')
+})
+
+it("keeps a retained chat's Activity marks when its status row is removed", () => {
+  project(summary({ status: 'idle', latestPrompt: 'hello', updatedAt: openedAt + 1 }))
+  const marks = {
+    acknowledgedAgentsByPaneKey: { [paneKey]: openedAt + 2 },
+    activityClearedAtByPaneKey: { [paneKey]: openedAt + 3 },
+    manuallyUnreadTurnsByPaneKey: { [paneKey]: openedAt + 1 }
+  }
+  useAppStore.setState(marks)
+
+  expect(project(null).has(paneKey)).toBe(false)
+  useAppStore.getState().removeAgentStatus(paneKey)
+
+  const state = useAppStore.getState()
+  expect({
+    acknowledgedAgentsByPaneKey: state.acknowledgedAgentsByPaneKey,
+    activityClearedAtByPaneKey: state.activityClearedAtByPaneKey,
+    manuallyUnreadTurnsByPaneKey: state.manuallyUnreadTurnsByPaneKey
+  }).toEqual(marks)
 })

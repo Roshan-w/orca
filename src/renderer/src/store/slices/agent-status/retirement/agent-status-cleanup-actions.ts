@@ -1,16 +1,5 @@
-import {
-  CHAT_PANE_ADDRESS_PREFIX,
-  chatPaneKeySessionId
-} from '../../../../../../shared/agent-session/view/structured-agent-session-projection'
-import {
-  CHAT_READ_MARK_FIELDS,
-  someChatReadMarkAlias,
-  type ChatReadMarks
-} from '../../../../../../shared/agent-session/view/chat-read-mark-move'
-import {
-  chatReadMarkAliases,
-  removeChatReadMark
-} from '../structured-sessions/chat-read-mark-aliases'
+import { chatPaneKeySessionId } from '../../../../../../shared/agent-session/view/structured-agent-session-projection'
+import { removeChatReadMark } from '../structured-sessions/chat-read-mark-aliases'
 import type { AgentStatusSlice } from '../contracts/agent-status-slice-contract'
 import type { AgentStatusRuntime } from '../status-ownership/agent-status-runtime'
 import { collectWorktreeIdsForConnection } from './agent-status-connection-worktree-scope'
@@ -20,20 +9,6 @@ import {
   removePaneKeysByTabPrefix
 } from '../pane-authority/agent-status-pane-keyed-records'
 import { agentProcessRetirementPatch } from './agent-status-process-retirement'
-
-function hasChatReadMark(marks: ChatReadMarks, key: string): boolean {
-  return (
-    key.startsWith(CHAT_PANE_ADDRESS_PREFIX) &&
-    chatPaneKeySessionId(key) !== null &&
-    CHAT_READ_MARK_FIELDS.some(
-      (field) =>
-        Object.hasOwn(marks[field], key) ||
-        someChatReadMarkAlias(chatReadMarkAliases(field, key), (alias) =>
-          Object.hasOwn(marks[field], alias)
-        )
-    )
-  )
-}
 
 /** Actions for removing transient rows and migration-era cache entries. */
 export function createAgentStatusCleanupActions(
@@ -86,7 +61,6 @@ export function createAgentStatusCleanupActions(
       if (
         !current.agentStatusByPaneKey.has(paneKey) &&
         !(paneKey in current.agentLaunchConfigByPaneKey) &&
-        !hasChatReadMark(current, paneKey) &&
         !Object.values(current.migrationUnsupportedByPtyId).some(
           (entry) => entry.paneKey === paneKey
         )
@@ -102,6 +76,15 @@ export function createAgentStatusCleanupActions(
           changedPaneKeys.add(paneKey)
         }
         const processRetirement = agentProcessRetirementPatch(s, paneKey)
+        // A chat's Activity marks belong to its retained conversation, not to this transient row.
+        if (chatPaneKeySessionId(paneKey) !== null) {
+          return {
+            agentStatusByPaneKey: next,
+            ...processRetirement.patch,
+            agentStatusEpoch: s.agentStatusEpoch + 1,
+            sortEpoch: s.sortEpoch + 1
+          }
+        }
         const nextAck = removeChatReadMark(
           s.acknowledgedAgentsByPaneKey,
           'acknowledgedAgentsByPaneKey',
